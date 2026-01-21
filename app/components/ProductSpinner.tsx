@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useScroll, useMotionValueEvent } from 'framer-motion';
+import { useScroll, useMotionValueEvent, AnimatePresence, motion } from 'framer-motion';
 import Link from 'next/link';
 
 export default function ProductSpinner() {
@@ -9,16 +9,15 @@ export default function ProductSpinner() {
     const [images, setImages] = useState<HTMLImageElement[]>([]);
     const [isLoaded, setIsLoaded] = useState(false);
     
-    // Estado para controlar o Texto Dinâmico
     const [textState, setTextState] = useState({
         text: "REPLICA",
-        link: "", // Se tiver link, torna-se clicável
-        opacity: 1
+        link: "",
+        showButton: false
     });
 
     const { scrollYProgress } = useScroll();
 
-    // 1. Carregar as 64 Imagens
+    // 1. Carregar as Imagens
     useEffect(() => {
         const loadImages = async () => {
             const loadedImages: HTMLImageElement[] = [];
@@ -48,8 +47,8 @@ export default function ProductSpinner() {
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
 
-        const parentWidth = canvas.parentElement?.clientWidth || window.innerWidth;
-        const parentHeight = canvas.parentElement?.clientHeight || window.innerHeight;
+        const parentWidth = window.innerWidth;
+        const parentHeight = window.innerHeight;
         const dpr = window.devicePixelRatio || 1;
 
         canvas.width = parentWidth * dpr;
@@ -60,11 +59,13 @@ export default function ProductSpinner() {
         ctx.scale(dpr, dpr);
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
-        ctx.clearRect(0, 0, parentWidth, parentHeight);
+        
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, parentWidth, parentHeight);
 
         const img = images[index];
-        // Mantemos o Math.min para não cortar o frasco, com margem 0.9
-        const scale = Math.min(parentWidth / img.width, parentHeight / img.height) * 0.9;
+        // Mantemos o zoom para esconder as bordas
+        const scale = Math.max(parentWidth / img.width, parentHeight / img.height) * 1.15;
         
         const x = (parentWidth / 2) - (img.width / 2) * scale;
         const y = (parentHeight / 2) - (img.height / 2) * scale;
@@ -72,82 +73,113 @@ export default function ProductSpinner() {
         ctx.drawImage(img, x, y, img.width * scale, img.height * scale);
     };
 
-    // 3. Lógica Mestra: Scroll controla Frames E Texto
-  // 3. Lógica Mestra: Scroll controla Frames E Texto
-  useMotionValueEvent(scrollYProgress, "change", (latest) => {
-    if (!isLoaded || images.length === 0) return;
+    // 3. Scroll Controller
+    useMotionValueEvent(scrollYProgress, "change", (latest) => {
+        if (!isLoaded || images.length === 0) return;
 
-    // A. Controlar o Vídeo (Mantém-se igual)
-    const frameIndex = Math.min(
-        Math.floor(latest * (images.length - 1)),
-        images.length - 1
-    );
-    requestAnimationFrame(() => renderFrame(frameIndex));
+        const frameIndex = Math.min(
+            Math.floor(latest * (images.length - 1)),
+            images.length - 1
+        );
+        requestAnimationFrame(() => renderFrame(frameIndex));
 
-    // B. Controlar o Texto (Scrollytelling - NOVOS TEMPOS)
-    let newText = "REPLICA";
-    let newLink = "";
-    
-    // AJUSTE DE TEMPO AQUI:
-    
-    if (latest < 0.15) { 
-        // 1. REPLICA: Agora dura apenas os primeiros 15% do scroll (muito rápido)
-        newText = "REPLICA";
-        newLink = ""; 
-    } 
-    else if (latest >= 0.15 && latest < 0.40) {
-        // 2. CATALOG: Aparece logo a seguir (dos 15% aos 40%)
-        newText = "CATALOG";
-        newLink = "#catalog";
-    } 
-    else if (latest >= 0.40 && latest < 0.75) {
-        // 3. HISTORY: Agora tem MUITO mais tempo de ecrã (dos 40% aos 75%)
-        newText = "HISTORY";
-        newLink = "#history";
-    } 
-    else {
-        // 4. REVIEWS: O final (últimos 25%)
-        newText = "REVIEWS";
-        newLink = "#reviews";
-    }
+        // Lógica do Texto
+        let newText = "REPLICA";
+        let newLink = "";
+        let showButton = false;
+        
+        if (latest < 0.15) { 
+            newText = "REPLICA";
+            newLink = "";
+            showButton = false;
+        } else if (latest >= 0.15 && latest < 0.40) {
+            newText = "CATALOG";
+            newLink = "#catalog";
+            showButton = true;
+        } else if (latest >= 0.40 && latest < 0.75) {
+            newText = "HISTORY";
+            newLink = "#history";
+            showButton = true;
+        } else {
+            newText = "REVIEWS";
+            newLink = "#reviews";
+            showButton = true;
+        }
 
-    if (newText !== textState.text) {
-        setTextState({ text: newText, link: newLink, opacity: 1 });
-    }
-});
+        if (newText !== textState.text) {
+            setTextState({ text: newText, link: newLink, showButton });
+        }
+    });
 
-    // Render inicial
     useEffect(() => {
         if (isLoaded) renderFrame(0);
     }, [isLoaded]);
 
+    useEffect(() => {
+        const handleResize = () => {
+            if (isLoaded && images.length > 0) renderFrame(0);
+        };
+        window.addEventListener('resize', handleResize);
+        return () => window.removeEventListener('resize', handleResize);
+    }, [isLoaded, images]);
+
     return (
-        <div className="relative h-[350vh]">
+        <div className="relative h-[350vh] bg-white">
             <div className="sticky top-0 h-screen w-full flex items-center justify-center overflow-hidden bg-white">
                 
-                {/* Texto Dinâmico */}
-                <div className="absolute inset-0 flex flex-col items-center justify-center z-50 pointer-events-none">
-                    {/* Usamos pointer-events-auto APENAS no link para ele ser clicável */}
-                    <div className="pointer-events-auto transition-all duration-500 ease-in-out">
+                {/* CONTENTOR DE TEXTO */}
+                <div className="absolute inset-0 flex flex-col items-center justify-center z-50 pointer-events-none px-4">
+                    
+                    <AnimatePresence mode="wait">
                         {textState.link ? (
-                            <Link href={textState.link}>
-                                <h1 className="text-6xl md:text-9xl font-serif font-bold tracking-widest text-black mix-blend-overlay opacity-80 hover:scale-105 hover:opacity-100 transition-transform cursor-pointer">
+                            // VERSÃO COM LINK (Catalog, History, Reviews)
+                            <Link href={textState.link} key={textState.text} className="pointer-events-auto relative group flex flex-col items-center justify-center">
+                                
+                                {/* 1. O Texto Principal */}
+                                <motion.h1 
+                                    initial={{ opacity: 0, y: 20, filter: "blur(10px)" }}
+                                    animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                                    exit={{ opacity: 0, y: -20, filter: "blur(10px)" }}
+                                    whileHover={{ scale: 1.05 }}
+                                    whileTap={{ scale: 0.95, opacity: 0.7 }} // Animação do Dedo
+                                    transition={{ duration: 0.5, ease: "easeOut" }}
+                                    className="text-5xl md:text-9xl font-serif font-bold tracking-widest text-black/80 mix-blend-hard-light drop-shadow-lg text-center"
+                                >
                                     {textState.text}
-                                </h1>
-                                <p className="text-center text-xs font-mono mt-2 text-gray-500 animate-bounce">↓ Click to view</p>
+                                </motion.h1>
+
+                                {/* 2. O Botão (Posicionado Absolute para não empurrar o texto) */}
+                                {textState.showButton && (
+                                    <motion.div 
+                                        initial={{ opacity: 0, y: 10 }}
+                                        animate={{ opacity: 1, y: 0 }}
+                                        className="absolute -bottom-16 left-0 right-0 flex justify-center" // Posição fixa abaixo do texto
+                                    >
+                                        <div className="inline-flex items-center gap-2 bg-white/20 backdrop-blur-md px-5 py-2 rounded-full border border-white/30 shadow-sm animate-bounce">
+                                            <span className="text-xs font-mono font-medium text-gray-900">TAP TO VIEW</span>
+                                        </div>
+                                    </motion.div>
+                                )}
                             </Link>
                         ) : (
-                            <h1 className="text-6xl md:text-9xl font-serif font-bold tracking-widest text-black mix-blend-overlay opacity-80">
+                            // VERSÃO SEM LINK (REPLICA)
+                            <motion.h1 
+                                key="replica-title"
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                exit={{ opacity: 0, filter: "blur(5px)" }}
+                                className="text-5xl md:text-9xl font-serif font-bold tracking-widest text-black/80 mix-blend-overlay drop-shadow-md text-center"
+                            >
                                 {textState.text}
-                            </h1>
+                            </motion.h1>
                         )}
-                    </div>
+                    </AnimatePresence>
+
                 </div>
 
-                {/* Canvas do Vídeo */}
                 <canvas
                     ref={canvasRef}
-                    className="w-full h-full mix-blend-multiply"
+                    className="w-full h-full object-cover bg-white"
                 />
             </div>
         </div>
